@@ -1,9 +1,9 @@
-# MVP: `daycaller` — voice-call planning alarm
+# MVP: `heartbeat` — voice-call planning alarm
 
 ## Context
 
 Turn the core of `ideas/ai-daily-planning-caller` (your own IDEA.md, **not** the AI-researched
-expansions/monetization) into a working MVP in a **new public repo** at `~/repos/daycaller`.
+expansions/monetization) into a working MVP in a **new public repo** at `~/repos/heartbeat`.
 
 The product: an alarm app where each alarm, instead of just buzzing, **rings you like an incoming
 phone call**. You answer and a **live voice AI** runs a short conversation driven by objectives you
@@ -18,7 +18,7 @@ Decisions locked with you:
   license required above). Source-available, not OSI-"open source" — matches "free for small, paid
   for big".
 
-Working repo name `daycaller` (trivially renamable — say the word at approval).
+Repo name: `heartbeat` (live at https://github.com/alexljenkins/heartbeat).
 
 ## Architecture
 
@@ -43,7 +43,7 @@ Working repo name `daycaller` (trivially renamable — say the word at approval)
 - **Function-calling tools** are how objectives persist: `add_task`, `complete_task`, `set_goal`,
   `log_reflection` — app executes against `drift`, returns results so the convo reflects real state.
 
-## File layout (new repo `~/repos/daycaller`)
+## File layout (new repo `~/repos/heartbeat`)
 ```
 LICENSE.md                      # PolyForm Small Business 1.0.0 (canonical text)
 README.md                       # what it is, license summary, setup (own API key), build
@@ -77,7 +77,7 @@ android/app/src/main/AndroidManifest.xml                   # permissions + FSI a
   check + settings deep-link fallback.
 
 ## Build order (milestones)
-1. **Scaffold + repo + license**: `flutter create`, repo init at `~/repos/daycaller`, PolyForm
+1. **Scaffold + repo + license**: `flutter create`, repo init at `~/repos/heartbeat`, PolyForm
    LICENSE.md, README, manifest permissions/FSI attrs, drift schema, settings screen (API key).
    → compiles, empty shell runs.
 2. **Alarms + full-screen "call"**: alarm list + edit (time, weekday repeat, objective multi-select),
@@ -91,7 +91,7 @@ android/app/src/main/AndroidManifest.xml                   # permissions + FSI a
 5. **Tiered memory**: post-call save + Gemini summarize; recent verbatim + folded long-term; inject
    into next call's system prompt. → calls reference prior days.
 6. **Verify + push**: build apk, run on the installed emulator, exercise the test-call flow; commit;
-   `gh repo create daycaller --public --source=. --push`.
+   `gh repo create heartbeat --public --source=. --push`.
 
 ## Verification
 - `flutter analyze` clean; `flutter build apk --debug` succeeds (Flutter SDK installed during step 1;
