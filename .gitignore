@@ -26,3 +26,7 @@ android/key.properties
 
 # OS
 .DS_Store
+
+# Local-only
+ideas.md
+.phone-ip

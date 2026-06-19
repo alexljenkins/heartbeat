@@ -12,12 +12,29 @@ The full MVP plan lives in [`PLAN.md`](PLAN.md).
 
 ## Status
 
-Pre-build. `PLAN.md` is the locked design; implementation follows the milestones in that file.
+MVP implemented (milestones 1–5 of [`PLAN.md`](PLAN.md)): scheduled alarms that ring full-screen
+like a call, a live Gemini-voice conversation on answer, function-tools that persist goals &
+reflections to a local `drift` DB, and tiered rolling memory injected into later calls. `flutter
+analyze` is clean and `flutter build apk --debug` succeeds.
 
-## Setup (once building)
+**Objectives** follow the refined taxonomy: morning *set goals for the day* → evening *reflect on
+how they went*, plus a Monday *weekly review*. The live-voice round-trip requires your own Gemini
+API key and is best verified on a physical Android device.
 
-- Flutter SDK + Android SDK/emulator.
-- Drop your own Gemini API key in the app's settings screen (stored via `flutter_secure_storage`).
+## Setup
+
+- Flutter SDK + Android SDK (Java 17). Android `compileSdk`/`targetSdk` 36, `minSdk` 26.
+- Drop your own **Gemini API key** in the app's Settings screen (stored via `flutter_secure_storage`).
+- Build: `flutter build apk --debug`. Run: `flutter install` (or `flutter run`) on a device/emulator,
+  then use **Test call now** on the home screen to exercise the ring → answer flow.
+
+### Low-memory note
+
+The Flutter template ships an 8 GB Gradle heap and the Android 35+ emulator forces a 4 GB guest;
+on a tight machine that combination OOMs. This repo caps the Gradle heap and disables the lingering
+daemon in [`android/gradle.properties`](android/gradle.properties). Run heavy builds with the
+emulator off, and prefer a physical device for the full-screen-intent / exact-alarm behaviour
+(emulators emulate those poorly).
 
 ## License
 
