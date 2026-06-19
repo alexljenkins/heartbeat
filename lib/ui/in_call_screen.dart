@@ -51,21 +51,27 @@ class _InCallScreenState extends State<InCallScreen> {
       }
       return;
     }
-    final model = await secrets.model() ?? kGeminiLiveModel;
-    final voice = await secrets.voice() ?? kDefaultVoice;
-    final openGoals = await db.activeGoals();
+    // Independent secrets reads — gather concurrently (same type, destructure).
+    final [model, voice] = await Future.wait([secrets.model(), secrets.voice()]);
     final memory = MemoryService(db, apiKey); // uses the text model by default
     _memory = memory;
-    final profile = await memory.loadProfile();
-    final memoryContext = await memory.buildContext();
-    final nextCheckIn = await _computeNextCheckIn(db);
+    // Independent local reads — kick off together, then await as one batch.
+    final openGoalsF = db.activeGoals();
+    final profileF = memory.loadProfile();
+    final memoryContextF = memory.buildContext();
+    final nextCheckInF = _computeNextCheckIn(db);
+    await Future.wait([openGoalsF, profileF, memoryContextF, nextCheckInF]);
+    final openGoals = await openGoalsF;
+    final profile = await profileF;
+    final memoryContext = await memoryContextF;
+    final nextCheckIn = await nextCheckInF;
     final controller = CallController(
       db: db,
       callSessionId: widget.callSessionId,
       objectives: widget.objectives,
       apiKey: apiKey,
-      model: model,
-      voice: voice,
+      model: model ?? kGeminiLiveModel,
+      voice: voice ?? kDefaultVoice,
       memory: memoryContext,
       openGoals: openGoals,
       profile: profile,

@@ -28,6 +28,15 @@ const String kDefaultVoice = 'Aoede';
 const int kInputSampleRate = 16000; // PCM16 up
 const int kOutputSampleRate = 24000; // PCM16 down
 
+/// End-of-turn silence window (ms) before the server commits the user's turn.
+/// Server default ~800ms. 600ms trims dead air while leaving room for thoughtful
+/// mid-sentence pauses. Floor ~500ms (below that the Live API fragments audio).
+const int kVadSilenceMs = 600;
+/// Lead-in audio (ms) kept before detected speech so the first syllable isn't clipped.
+const int kVadPrefixMs = 300;
+/// Sliding-window context-compression target (tokens) for long live sessions.
+const int kContextTargetTokens = 8000;
+
 /// What a given alarm's call is for. Drives the system prompt, opening line, and
 /// enabled function-tools (wired in M4). Stored on an alarm as a list of [key]s.
 ///

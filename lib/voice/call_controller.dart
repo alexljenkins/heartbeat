@@ -64,17 +64,16 @@ class CallController extends ChangeNotifier {
   final StringBuffer _modelBuf = StringBuffer();
   bool _closed = false;
   bool _disposed = false;
+  bool _reconnecting = false;
+  int _reconnects = 0;
+  static const int _maxReconnects = 5;
 
   Future<void> start() async {
     try {
-      await _playback.setup();
       if (!await _capture.hasPermission()) {
         _fail('Microphone permission denied');
         return;
       }
-      // Keep the screen on for the call so the foreground Activity (and thus mic
-      // capture) survives — MVP stand-in for a microphone foreground service.
-      await WakelockPlus.enable();
       final client = GeminiLiveClient(
         apiKey: apiKey,
         model: model,
@@ -90,7 +89,15 @@ class CallController extends ChangeNotifier {
       );
       _client = client;
       _wire(client);
-      await client.connect();
+      // Kick the WebSocket handshake first so it overlaps local setup.
+      final connectFuture = client.openSocket();
+      await _playback.setup();
+      // Keep the screen on for the call so the foreground Activity (and thus mic
+      // capture) survives — MVP stand-in for a microphone foreground service.
+      await WakelockPlus.enable();
+      await connectFuture;
+      client.sendSetup();
+      // Capture is always last so no audio precedes setup.
       await _capture.start((chunk) {
         if (!muted) client.sendAudio(chunk);
       });
@@ -100,7 +107,10 @@ class CallController extends ChangeNotifier {
   }
 
   void _wire(GeminiLiveClient client) {
-    client.onReady = () => _set(CallState.listening);
+    client.onReady = () {
+      _reconnects = 0; // healthy turn — don't let a long good call exhaust the cap
+      _set(CallState.listening);
+    };
     client.onAudio = (pcm) {
       _playback.feed(pcm);
       if (state != CallState.speaking) _set(CallState.speaking);
@@ -120,10 +130,31 @@ class CallController extends ChangeNotifier {
       _modelBuf.write(t);
     };
     client.onToolCall = _handleToolCall;
-    client.onError = (e) => _fail('$e');
-    client.onClose = () {
-      if (state != CallState.ended) _set(CallState.ended);
-    };
+    client.onError = (e) => _handleConnectionLost('$e');
+    client.onClose = () => _handleConnectionLost(null);
+  }
+
+  Future<void> _handleConnectionLost(String? error) async {
+    if (_closed || _disposed || _reconnecting) return;
+    final handle = _client?.resumeHandle;
+    // Never established a resumable session (e.g. failed before setupComplete) -> real failure.
+    if (handle == null || _reconnects >= _maxReconnects) {
+      _fail(error ?? 'Call disconnected');
+      return;
+    }
+    _reconnecting = true;
+    _reconnects++;
+    _set(CallState.connecting);
+    try {
+      await _client!.openSocket();
+      _client!.sendSetup(resumeHandle: handle);
+      // Leave the state on connecting; onReady flips to listening once the
+      // resumed session actually returns setupComplete.
+    } catch (e) {
+      _fail('$e');
+    } finally {
+      _reconnecting = false;
+    }
   }
 
   Future<void> _handleToolCall(List<LiveFunctionCall> calls) async {

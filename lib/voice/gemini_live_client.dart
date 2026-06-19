@@ -34,6 +34,9 @@ class GeminiLiveClient {
 
   WebSocketChannel? _channel;
 
+  /// Session-resumption handle from the server; used to resume across reconnects.
+  String? resumeHandle;
+
   // Callbacks wired by the controller.
   void Function()? onReady;
   void Function(Uint8List pcm24k)? onAudio;
@@ -45,7 +48,7 @@ class GeminiLiveClient {
   void Function(Object error)? onError;
   void Function()? onClose;
 
-  Future<void> connect() async {
+  Future<void> openSocket() async {
     final uri = Uri.parse('$kGeminiLiveWsBase?key=$apiKey');
     final channel = WebSocketChannel.connect(uri);
     _channel = channel;
@@ -56,6 +59,10 @@ class GeminiLiveClient {
       onDone: () => onClose?.call(),
       cancelOnError: true,
     );
+  }
+
+  void sendSetup({String? resumeHandle}) {
+    if (_channel == null) return;
     _send({
       'setup': {
         'model': 'models/$model',
@@ -66,6 +73,7 @@ class GeminiLiveClient {
               'prebuiltVoiceConfig': {'voiceName': voice},
             },
           },
+          'thinkingConfig': {'thinkingBudget': 0},
         },
         'systemInstruction': {
           'parts': [
@@ -73,6 +81,19 @@ class GeminiLiveClient {
           ],
         },
         if (tools.isNotEmpty) 'tools': tools,
+        'realtimeInputConfig': {
+          'automaticActivityDetection': {
+            'silenceDurationMs': kVadSilenceMs,
+            'prefixPaddingMs': kVadPrefixMs,
+          },
+        },
+        if (resumeHandle != null)
+          'sessionResumption': {'handle': resumeHandle}
+        else
+          'sessionResumption': <String, dynamic>{},
+        'contextWindowCompression': {
+          'slidingWindow': {'targetTokens': kContextTargetTokens},
+        },
         'inputAudioTranscription': <String, dynamic>{},
         'outputAudioTranscription': <String, dynamic>{},
       },
@@ -117,6 +138,10 @@ class GeminiLiveClient {
     }
     if (msg.containsKey('setupComplete')) {
       onReady?.call();
+    }
+    final sru = msg['sessionResumptionUpdate'] as Map<String, dynamic>?;
+    if (sru != null && sru['resumable'] == true) {
+      resumeHandle = sru['newHandle'] as String?;
     }
     if (msg['serverContent'] != null) {
       _handleServerContent(msg['serverContent'] as Map<String, dynamic>);
