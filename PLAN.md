@@ -107,3 +107,18 @@ android/app/src/main/AndroidManifest.xml                   # permissions + FSI a
   alarm plumbing, voice client, drift layer), but I own the shared models/schema and integration so
   the app stays coherent.
 - `idea-validation` repo is left untouched (its research folder is being filled by another process).
+
+## Build status (2026-06-19)
+- **Implemented:** milestones 1–5. `flutter analyze` clean, `flutter build apk --debug` green, unit
+  tests pass. Objectives follow the 2026-06-18 refinement (morning goals → evening reflect + Monday
+  weekly review; no tasks table) rather than the older 4-objective list above.
+- **Verified at runtime?** Build + analyze + tests only. Live-voice E2E needs a real Gemini key and is
+  best run on a physical Android device. Emulator FSI/exact-alarm behaviour is unreliable by design.
+- **Adversarial review fixed:** barge-in hard-stop, one-shot self-disable, DST-safe scheduling,
+  goal-match no-op on miss, dispose/notify guard, init/dispose socket+mic leak.
+
+## Deferred (with trigger)
+- **Microphone foreground service** — *trigger: before screen-off / phone-to-ear calls or any Play
+  submission.* MVP keeps the call Activity foreground via a wakelock so mic capture survives; a real
+  `foregroundServiceType=microphone` service is the production path (forge CRUCIBLE intent). FGS perms
+  removed until the service exists.
