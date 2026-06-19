@@ -88,6 +88,33 @@ class _AlarmEditScreenState extends State<AlarmEditScreen> {
     if (mounted) Navigator.of(context).pop();
   }
 
+  Widget _dayToggle(int i) {
+    final cs = Theme.of(context).colorScheme;
+    final selected = _weekdays & (1 << i) != 0;
+    return InkWell(
+      onTap: () => _toggleDay(i),
+      customBorder: const CircleBorder(),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 150),
+        width: 38,
+        height: 38,
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          color: selected ? cs.primary : Colors.transparent,
+          border: selected ? null : Border.all(color: cs.outline),
+        ),
+        alignment: Alignment.center,
+        child: Text(
+          _weekdayShort[i],
+          style: TextStyle(
+            color: selected ? cs.onPrimary : cs.onSurfaceVariant,
+            fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final editing = widget.alarm != null;
@@ -118,12 +145,7 @@ class _AlarmEditScreenState extends State<AlarmEditScreen> {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              for (var i = 0; i < 7; i++)
-                ChoiceChip(
-                  label: Text(_weekdayShort[i]),
-                  selected: _weekdays & (1 << i) != 0,
-                  onSelected: (_) => _toggleDay(i),
-                ),
+              for (var i = 0; i < 7; i++) _dayToggle(i),
             ],
           ),
           Text(

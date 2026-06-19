@@ -17,7 +17,94 @@ class MemoryService {
 
   static const int _recentKeep = 10;
 
-  /// Memory string injected into the next call's system instruction.
+  static const String _profileSeed =
+      'name: (unknown — ask for their name on the first call and save it here)\n'
+      'style: short, sharp, direct; never restate what they say back to them\n'
+      'summary_rule: stay silent on running commentary; only summarise at the '
+      'very end of the call\n'
+      'signoff: when every objective is done, give a one-line summary of each '
+      'outcome, then a warm sign-off that names the next check-in time, then '
+      'hang up\n'
+      'morning_goals: help them name 1-3 concrete goals for the day, fast, no '
+      'restating\n'
+      'evening_reflect: go through today\'s goals one by one (met/missed/'
+      'dropped), then a brief daily reflection\n'
+      'weekly_review: look across the week for patterns and wins, update goal '
+      'statuses, close with a weekly reflection';
+
+  /// Parse newline-separated `key: value` lines into a map. Splits on the FIRST
+  /// `:` only; trims; skips blank lines.
+  static Map<String, String> _parseProfile(String content) {
+    final out = <String, String>{};
+    for (final line in content.split('\n')) {
+      if (line.trim().isEmpty) continue;
+      final i = line.indexOf(':');
+      if (i < 0) continue;
+      final key = line.substring(0, i).trim();
+      final value = line.substring(i + 1).trim();
+      if (key.isEmpty) continue;
+      out[key] = value;
+    }
+    return out;
+  }
+
+  static String _serializeProfile(Map<String, String> profile) =>
+      profile.entries.map((e) => '${e.key}: ${e.value}').join('\n');
+
+  /// The parsed durable `profile` row, or {} if none exists.
+  Future<Map<String, String>> loadProfile() async {
+    final row = await (db.select(db.memorySummaries)
+          ..where((m) => m.scope.equals('profile')))
+        .getSingleOrNull();
+    if (row == null) return {};
+    return _parseProfile(row.content);
+  }
+
+  /// Seed the durable profile row if absent. Returns true if it inserted.
+  Future<bool> seedProfileIfMissing() async {
+    final row = await (db.select(db.memorySummaries)
+          ..where((m) => m.scope.equals('profile')))
+        .getSingleOrNull();
+    if (row != null) return false;
+    await db.into(db.memorySummaries).insert(MemorySummariesCompanion(
+          scope: const Value('profile'),
+          content: const Value(_profileSeed),
+        ));
+    return true;
+  }
+
+  /// Upsert one key into the profile row (lowercase key, trimmed).
+  Future<void> remember(String key, String value) async {
+    final k = key.trim().toLowerCase();
+    final v = value.trim();
+    if (k.isEmpty) return;
+    final row = await (db.select(db.memorySummaries)
+          ..where((m) => m.scope.equals('profile')))
+        .getSingleOrNull();
+    if (row == null) {
+      await db.into(db.memorySummaries).insert(MemorySummariesCompanion(
+            scope: const Value('profile'),
+            content: Value(_serializeProfile({k: v})),
+          ));
+      return;
+    }
+    final profile = _parseProfile(row.content);
+    profile[k] = v;
+    await (db.update(db.memorySummaries)..where((m) => m.id.equals(row.id)))
+        .write(MemorySummariesCompanion(
+      content: Value(_serializeProfile(profile)),
+    ));
+  }
+
+  /// True when a real name is set (not the `(unknown …)` placeholder).
+  bool nameKnown(Map<String, String> profile) {
+    final name = profile['name'];
+    return name != null && name.isNotEmpty && !name.startsWith('(');
+  }
+
+  /// Rolling-memory string (long-term + recent calls) for the next call's prompt.
+  /// The durable profile is injected separately by [PromptBuilder] via its own
+  /// param, so it is deliberately NOT repeated here.
   Future<String> buildContext() async {
     final longterm = await db.latestLongTermSummary();
     final recents = await db.recentSummaries(limit: _recentKeep);

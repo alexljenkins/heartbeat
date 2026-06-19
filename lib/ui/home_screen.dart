@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -14,6 +16,8 @@ String _two(int n) => n.toString().padLeft(2, '0');
 
 String repeatLabel(int mask) {
   if (mask == 0) return 'Once';
+  if (mask == 31) return 'Weekdays'; // Mon-Fri (bits 0..4)
+  if (mask == 96) return 'Weekends'; // Sat+Sun (bits 5..6)
   final days = [
     for (var i = 0; i < 7; i++)
       if (mask & (1 << i) != 0) _weekdayNames[i],
@@ -65,10 +69,17 @@ class HomeScreen extends StatelessWidget {
         builder: (context, snapshot) {
           final alarms = snapshot.data ?? const <Alarm>[];
           if (alarms.isEmpty) return const _EmptyState();
-          return ListView.separated(
-            itemCount: alarms.length,
-            separatorBuilder: (_, _) => const Divider(height: 1),
-            itemBuilder: (_, i) => _AlarmTile(alarm: alarms[i]),
+          return Column(
+            children: [
+              _CountdownBanner(alarms: alarms),
+              Expanded(
+                child: ListView.builder(
+                  padding: const EdgeInsets.symmetric(vertical: 8),
+                  itemCount: alarms.length,
+                  itemBuilder: (_, i) => _AlarmTile(alarm: alarms[i]),
+                ),
+              ),
+            ],
           );
         },
       ),
@@ -121,35 +132,171 @@ class _AlarmTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final db = context.read<AppDatabase>();
+    final theme = Theme.of(context);
+    final muted = theme.colorScheme.onSurfaceVariant;
     final objectives = Objective.parseList(alarm.objectives)
         .map((o) => o.label)
         .join(', ');
-    return ListTile(
-      onTap: () => Navigator.of(context).push(
-        MaterialPageRoute(builder: (_) => AlarmEditScreen(alarm: alarm)),
+    final hasLabel = alarm.label.trim().isNotEmpty;
+    return Card(
+      margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+      child: InkWell(
+        onTap: () => Navigator.of(context).push(
+          MaterialPageRoute(builder: (_) => AlarmEditScreen(alarm: alarm)),
+        ),
+        borderRadius: BorderRadius.circular(12),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 22),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              Text(
+                '${_two(alarm.hour)}:${_two(alarm.minute)}',
+                style: theme.textTheme.displaySmall?.copyWith(
+                  fontWeight: FontWeight.w300,
+                ),
+              ),
+              const SizedBox(width: 20),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (hasLabel) ...[
+                      Text(
+                        alarm.label,
+                        style: theme.textTheme.titleMedium?.copyWith(
+                          fontWeight: FontWeight.w600,
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      const SizedBox(height: 4),
+                    ],
+                    Text(
+                      repeatLabel(alarm.weekdays),
+                      style: theme.textTheme.bodyMedium?.copyWith(color: muted),
+                    ),
+                    if (objectives.isNotEmpty) ...[
+                      const SizedBox(height: 4),
+                      Text(
+                        objectives,
+                        style: theme.textTheme.bodySmall?.copyWith(color: muted),
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              const SizedBox(width: 12),
+              Switch(
+                value: alarm.enabled,
+                onChanged: (v) async {
+                  await db.setAlarmEnabled(alarm.id, v);
+                  if (v) {
+                    final fresh = await db.alarmById(alarm.id);
+                    if (fresh != null) await AlarmScheduler.schedule(fresh);
+                  } else {
+                    await AlarmScheduler.cancel(alarm.id);
+                  }
+                },
+              ),
+            ],
+          ),
+        ),
       ),
-      title: Text(
-        '${_two(alarm.hour)}:${_two(alarm.minute)}',
-        style: Theme.of(context).textTheme.headlineSmall,
-      ),
-      subtitle: Text(
-        [
-          repeatLabel(alarm.weekdays),
-          if (objectives.isNotEmpty) objectives,
-        ].join(' · '),
-      ),
-      trailing: Switch(
-        value: alarm.enabled,
-        onChanged: (v) async {
-          await db.setAlarmEnabled(alarm.id, v);
-          if (v) {
-            final fresh = await db.alarmById(alarm.id);
-            if (fresh != null) await AlarmScheduler.schedule(fresh);
-          } else {
-            await AlarmScheduler.cancel(alarm.id);
-          }
-        },
-      ),
+    );
+  }
+}
+
+class _CountdownBanner extends StatefulWidget {
+  const _CountdownBanner({required this.alarms});
+
+  final List<Alarm> alarms;
+
+  @override
+  State<_CountdownBanner> createState() => _CountdownBannerState();
+}
+
+class _CountdownBannerState extends State<_CountdownBanner> {
+  Timer? _timer;
+
+  @override
+  void initState() {
+    super.initState();
+    _timer = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (mounted) setState(() {});
+    });
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  DateTime? _nextTarget() {
+    DateTime? target;
+    for (final alarm in widget.alarms) {
+      if (!alarm.enabled) continue;
+      final next = AlarmScheduler.nextOccurrence(alarm);
+      if (target == null || next.isBefore(target)) target = next;
+    }
+    return target;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final muted = theme.colorScheme.onSurfaceVariant;
+    final target = _nextTarget();
+
+    Widget content;
+    if (target == null) {
+      content = Text(
+        'No upcoming calls',
+        style: theme.textTheme.titleLarge?.copyWith(color: muted),
+      );
+    } else {
+      var remaining = target.difference(DateTime.now());
+      if (remaining.isNegative) remaining = Duration.zero;
+      final hours = remaining.inHours;
+      final minutes = remaining.inMinutes % 60;
+      final seconds = remaining.inSeconds % 60;
+      content = Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          RichText(
+            text: TextSpan(
+              style: theme.textTheme.displayMedium?.copyWith(
+                fontWeight: FontWeight.w300,
+                color: theme.colorScheme.onSurface,
+              ),
+              children: [
+                TextSpan(text: '${hours}h '),
+                TextSpan(text: '${_two(minutes)}m'),
+                TextSpan(
+                  text: ' ${_two(seconds)}s',
+                  style: theme.textTheme.titleMedium?.copyWith(color: muted),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            'until your next call',
+            style: theme.textTheme.bodyMedium?.copyWith(color: muted),
+          ),
+        ],
+      );
+    }
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 28),
+      alignment: Alignment.center,
+      child: content,
     );
   }
 }

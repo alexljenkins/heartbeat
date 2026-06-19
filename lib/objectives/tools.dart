@@ -2,6 +2,7 @@ import 'package:drift/drift.dart';
 
 import '../config.dart';
 import '../data/database.dart';
+import '../memory/memory_store.dart';
 import '../voice/gemini_live_client.dart';
 
 /// Function-calling tools that persist call outcomes to drift. Declarations are
@@ -64,10 +65,29 @@ class ToolKit {
     },
   };
 
+  static const Map<String, dynamic> _remember = {
+    'name': 'remember',
+    'description':
+        'Save or update a durable fact about the person (their name, or how '
+            'they want these calls to run) so future calls remember it.',
+    'parameters': {
+      'type': 'object',
+      'properties': {
+        'key': {
+          'type': 'string',
+          'description': 'e.g. "name", or a short preference key',
+        },
+        'value': {'type': 'string'},
+      },
+      'required': ['key', 'value'],
+    },
+  };
+
   static const Map<String, Map<String, dynamic>> _all = {
     'set_goal': _setGoal,
     'set_goal_status': _setGoalStatus,
     'log_reflection': _logReflection,
+    'remember': _remember,
   };
 
   static Set<String> _enabledNames(List<Objective> objectives) {
@@ -89,12 +109,13 @@ class ToolKit {
     return names;
   }
 
-  /// Live `tools` block for the enabled subset, or [] if none.
+  /// Live `tools` block: always includes `remember`, plus the objective-gated
+  /// subset. Never empty.
   static List<Map<String, dynamic>> declarationsFor(List<Objective> objectives) {
     final decls = [
+      _remember,
       for (final name in _enabledNames(objectives)) _all[name]!,
     ];
-    if (decls.isEmpty) return const [];
     return [
       {'functionDeclarations': decls},
     ];
@@ -102,9 +123,17 @@ class ToolKit {
 
   static Future<Map<String, dynamic>> execute(
     AppDatabase db,
+    MemoryService memory,
     LiveFunctionCall call,
   ) async {
     switch (call.name) {
+      case 'remember':
+        final key = (call.args['key'] as String?)?.trim() ?? '';
+        final value = (call.args['value'] as String?)?.trim() ?? '';
+        if (key.isEmpty || value.isEmpty) return {'error': 'missing key/value'};
+        await memory.remember(key, value);
+        return {'ok': true, 'saved': key};
+
       case 'set_goal':
         final title = (call.args['title'] as String?)?.trim() ?? '';
         if (title.isEmpty) return {'error': 'missing title'};

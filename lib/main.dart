@@ -7,6 +7,7 @@ import 'alarms/alarm_scheduler.dart';
 import 'app.dart';
 import 'call/ringer.dart';
 import 'data/database.dart';
+import 'memory/memory_store.dart';
 import 'settings/secrets.dart';
 
 /// Lets the notification-response handler navigate from outside the widget tree.
@@ -17,6 +18,13 @@ Future<void> main() async {
   await AndroidAlarmManager.initialize();
 
   final db = AppDatabase();
+
+  // First run only: seed the durable profile, and if we did, also lay down the
+  // two standard (disabled) default alarms. Profile presence is the run-once guard.
+  if (await MemoryService(db, '').seedProfileIfMissing()) {
+    await db.seedDefaultAlarms();
+  }
+
   await Ringer.ensureInitialized(onResponse: _onNotificationResponse);
   await Ringer.requestPermissions();
 

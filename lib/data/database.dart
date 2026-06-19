@@ -101,6 +101,28 @@ class AppDatabase extends _$AppDatabase {
   Future<void> deleteAlarm(int id) =>
       (delete(alarms)..where((a) => a.id.equals(id))).go();
 
+  /// Seeds two standardized alarms (morning goals + evening reflection),
+  /// disabled by default. Caller gates this to run only once.
+  Future<void> seedDefaultAlarms() async {
+    const monToFri = 31; // bits 0..4 = Mon..Fri = (1<<5)-1 = 0x1F
+    await into(alarms).insert(const AlarmsCompanion(
+      label: Value('Morning goals'),
+      hour: Value(8),
+      minute: Value(50),
+      weekdays: Value(monToFri),
+      enabled: Value(false),
+      objectives: Value('morning_goals'),
+    ));
+    await into(alarms).insert(const AlarmsCompanion(
+      label: Value('Evening reflection'),
+      hour: Value(17),
+      minute: Value(0),
+      weekdays: Value(monToFri),
+      enabled: Value(false),
+      objectives: Value('evening_reflect'),
+    ));
+  }
+
   // --- Goals ---
 
   Stream<List<Goal>> watchOngoingGoals() => (select(goals)

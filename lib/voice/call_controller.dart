@@ -32,6 +32,8 @@ class CallController extends ChangeNotifier {
     required this.voice,
     this.memory,
     this.openGoals = const [],
+    this.profile,
+    this.nextCheckIn,
     this.tools = const [],
     this.toolHandler,
   });
@@ -44,6 +46,8 @@ class CallController extends ChangeNotifier {
   final String voice;
   final String? memory;
   final List<Goal> openGoals;
+  final Map<String, String>? profile;
+  final String? nextCheckIn;
   final List<Map<String, dynamic>> tools;
   final Future<Map<String, dynamic>> Function(LiveFunctionCall call)? toolHandler;
 
@@ -79,6 +83,8 @@ class CallController extends ChangeNotifier {
           objectives,
           memory: memory,
           openGoals: openGoals,
+          profile: profile,
+          nextCheckIn: nextCheckIn,
         ),
         tools: tools,
       );

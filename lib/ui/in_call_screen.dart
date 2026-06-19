@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../alarms/alarm_scheduler.dart';
 import '../config.dart';
 import '../data/database.dart';
 import '../memory/memory_store.dart';
@@ -55,7 +56,9 @@ class _InCallScreenState extends State<InCallScreen> {
     final openGoals = await db.activeGoals();
     final memory = MemoryService(db, apiKey); // uses the text model by default
     _memory = memory;
+    final profile = await memory.loadProfile();
     final memoryContext = await memory.buildContext();
+    final nextCheckIn = await _computeNextCheckIn(db);
     final controller = CallController(
       db: db,
       callSessionId: widget.callSessionId,
@@ -65,8 +68,10 @@ class _InCallScreenState extends State<InCallScreen> {
       voice: voice,
       memory: memoryContext,
       openGoals: openGoals,
+      profile: profile,
+      nextCheckIn: nextCheckIn,
       tools: ToolKit.declarationsFor(widget.objectives),
-      toolHandler: (call) => ToolKit.execute(db, call),
+      toolHandler: (call) => ToolKit.execute(db, memory, call),
     )..addListener(_onChange);
     // Assign the field BEFORE start() so dispose() can always tear it down. If
     // the screen unmounted during the awaits above, kill the controller now —
@@ -82,6 +87,48 @@ class _InCallScreenState extends State<InCallScreen> {
 
   void _onChange() {
     if (mounted) setState(() {});
+  }
+
+  /// Soonest enabled alarm strictly in the future, excluding the one backing
+  /// this call (if any), formatted human-friendly for speech — or null.
+  Future<String?> _computeNextCheckIn(AppDatabase db) async {
+    final session = await db.callSessionById(widget.callSessionId);
+    final currentAlarmId = session?.alarmId;
+    final now = DateTime.now();
+    DateTime? soonest;
+    for (final a in await db.enabledAlarms()) {
+      if (currentAlarmId != null && a.id == currentAlarmId) continue;
+      final next = AlarmScheduler.nextOccurrence(a, after: now);
+      if (!next.isAfter(now)) continue;
+      if (soonest == null || next.isBefore(soonest)) soonest = next;
+    }
+    if (soonest == null || !mounted) return null;
+    return _formatForSpeech(soonest, now);
+  }
+
+  String _formatForSpeech(DateTime when, DateTime now) {
+    final time = TimeOfDay.fromDateTime(when).format(context);
+    final today = DateTime(now.year, now.month, now.day);
+    final day = DateTime(when.year, when.month, when.day);
+    final daysAhead = day.difference(today).inDays;
+    final String dayWord;
+    if (daysAhead == 0) {
+      dayWord = 'today';
+    } else if (daysAhead == 1) {
+      dayWord = 'tomorrow';
+    } else {
+      const names = [
+        'Monday',
+        'Tuesday',
+        'Wednesday',
+        'Thursday',
+        'Friday',
+        'Saturday',
+        'Sunday',
+      ];
+      dayWord = names[when.weekday - 1];
+    }
+    return '$dayWord at $time';
   }
 
   Future<void> _hangUp() async {
